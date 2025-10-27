@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Currency Converter — Single File</title>
+  <meta name="description" content="Self contained currency converter">
+  <style>:root{
+  --bg: #f6f8fa;
+  --card: #ffffff;
+  --muted: #6b7280;
+  --accent: #1f6feb;
+  --danger: #ef4444;
+  --radius: 12px;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  background:linear-gradient(180deg, #f8fafc 0%, var(--bg) 100%);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:32px;
+}
+.container{
+  width:100%;
+  max-width:820px;
+  background:var(--card);
+  border-radius:16px;
+  box-shadow: 0 8px 30px rgba(17,24,39,.08);
+  padding:24px;
+}
+.header{display:flex;align-items:center;gap:16px}
+.logo{width:48px;height:48px}
+.header h1{margin:0;font-size:1.25rem}
+.converter{margin-top:18px}
+.row{display:flex;gap:12px;align-items:end}
+.field{flex:1;display:flex;flex-direction:column}
+.field label{font-size:.85rem;color:var(--muted);margin-bottom:6px}
+select,input{padding:10px 12px;border-radius:10px;border:1px solid #e6e9ee;background:white;font-size:1rem}
+.amount-field{max-width:220px}
+button.primary{background:var(--accent);border:none;color:white;padding:10px 14px;border-radius:10px;font-weight:600;cursor:pointer}
+#swap{background:transparent;border:1px solid #e6e9ee;padding:8px;border-radius:10px;cursor:pointer}
+.result{margin-top:16px;padding:14px;border-radius:10px;background:#fbfdff;border:1px solid #eef6ff; font-weight:600}
+.meta{margin-top:8px;color:var(--muted);font-size:. nine rem; /* fallback typo-safe */}
+.meta{font-size:.85rem;color:var(--muted);margin-top:8px}
+.footer{margin-top:18px;text-align:center;color:var(--muted)}
+.history{margin-top:14px;padding:12px;border-radius:10px;background:#fcfdff;border:1px solid #f0f7ff}
+.hint{margin:0;color:var(--muted);font-size:.85rem;margin-bottom:8px}
+@media (max-width:620px){
+  .row{flex-direction:column;align-items:stretch}
+  .amount-field{max-width:100%}
+}
+</style>
+</head>
+<body>
+  <main class="container" id="app" role="application" aria-labelledby="app-title">
+    <header class="header">
+      <div class="logo-wrap" aria-hidden="false">
+        <!-- Simple inline SVG icon for exchange -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <path d="M3 7h11" stroke="#111827" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path d="M7 3l4 4-4 4" stroke="#111827" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path d="M21 17H10" stroke="#0b69ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+  <path d="M17 21l-4-4 4-4" stroke="#0b69ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+
+      </div>
+      <h1 id="app-title">Currency Converter</h1>
+    </header>
+
+    <form id="converter" class="converter" autocomplete="off" aria-describedby="meta" novalidate>
+      <div class="row">
+        <div class="field">
+          <label for="from-currency">From</label>
+          <select id="from-currency" aria-label="From currency"></select>
+        </div>
+
+        <button type="button" id="swap" aria-label="Swap currencies" title="Swap currencies">↔️</button>
+
+        <div class="field">
+          <label for="to-currency">To</label>
+          <select id="to-currency" aria-label="To currency"></select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="field amount-field">
+          <label for="amount">Amount</label>
+          <input id="amount" type="number" inputmode="decimal" min="0" step="any" value="1" aria-label="Amount to convert">
+        </div>
+
+        <div class="field">
+          <label>&nbsp;</label>
+          <button id="convert" class="primary">Convert</button>
+        </div>
+      </div>
+
+      <fieldset class="history" aria-labelledby="history-legend">
+        <legend id="history-legend">Historical rates</legend>
+        <p class="hint">Pick a date to get the historical rate for the selected currency pair.</p>
+        <div class="row">
+          <div class="field">
+            <label for="hist-date">Date</label>
+            <input id="hist-date" type="date" max="" aria-label="Date for historical rate">
+          </div>
+          <div class="field">
+            <label>&nbsp;</label>
+            <button id="get-historical" type="button">Get historical rate</button>
+          </div>
+        </div>
+      </fieldset>
+
+      <div id="result" class="result" aria-live="polite"></div>
+
+      <div id="meta" class="meta" aria-live="polite"></div>
+    </form>
+
+    <footer class="footer">
+      <small>Rates powered by <a href="https://exchangerate.host" target="_blank" rel="noopener">exchangerate.host</a></small>
+    </footer>
+  </main>
+
+<script>
+const API_BASE = 'https://api.exchangerate.host';
+const CACHE_TTL = 1000 * 60 * 60 * 24; // 24h
+
+export async function fetchSymbols() {
+  const cached = getCache('symbols');
+  if (cached) return cached;
+  const res = await fetch(`${API_BASE}/symbols`);
+  if (!res.ok) throw new Error('Failed to fetch symbols');
+  const json = await res.json();
+  const symbols = json.symbols || {};
+  setCache('symbols', symbols);
+  return symbols;
+}
+
+export async function convertAmount(from, to, amount) {
+  const url = `${API_BASE}/convert?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&amount=${encodeURIComponent(amount)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Conversion API error');
+  return await res.json();
+}
+
+export async function historicalRate(from, to, date) {
+  // date must be YYYY-MM-DD
+  const url = `${API_BASE}/convert?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&amount=1&date=${encodeURIComponent(date)}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Historical API error');
+  return await res.json();
+}
+
+function setCache(key, value) {
+  try {
+    localStorage.setItem(`cc:${key}`, JSON.stringify({ts: Date.now(), v: value}));
+  } catch (e) { /* ignore */ }
+}
+
+function getCache(key) {
+  try {
+    const raw = localStorage.getItem(`cc:${key}`);
+    if (!raw) return null;
+    const {ts, v} = JSON.parse(raw);
+    if (Date.now() - ts > CACHE_TTL) {
+      localStorage.removeItem(`cc:${key}`);
+      return null;
+    }
+    return v;
+  } catch (e) { return null; }
+}
+
+
+import { fetchSymbols, convertAmount, historicalRate } from './api.js';
+
+const fromSelect = document.getElementById('from-currency');
+const toSelect = document.getElementById('to-currency');
+const amountInput = document.getElementById('amount');
+const convertBtn = document.getElementById('convert');
+const swapBtn = document.getElementById('swap');
+const resultEl = document.getElementById('result');
+const metaEl = document.getElementById('meta');
+const histDate = document.getElementById('hist-date');
+const histBtn = document.getElementById('get-historical');
+
+function setStatus(text, isError=false) {
+  resultEl.textContent = text;
+  resultEl.style.color = isError ? 'var(--danger)' : 'inherit';
+}
+
+function formatNumber(n) {
+  const num = Number(n);
+  if (!isFinite(num)) return '-';
+  return num.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:6});
+}
+
+async function populateCurrencies() {
+  setStatus('Loading currencies...');
+  try {
+    const symbols = await fetchSymbols();
+    const entries = Object.entries(symbols).sort((a,b)=>a[0].localeCompare(b[0]));
+    fromSelect.innerHTML = '';
+    toSelect.innerHTML = '';
+    for (const [code, data] of entries) {
+      const opt1 = document.createElement('option');
+      opt1.value = code; opt1.textContent = `${code} — ${data.description}`;
+      fromSelect.appendChild(opt1);
+      const opt2 = opt1.cloneNode(true);
+      toSelect.appendChild(opt2);
+    }
+    fromSelect.value = 'USD' in symbols ? 'USD' : entries[0][0];
+    toSelect.value = 'EUR' in symbols ? 'EUR' : (entries.length>1 ? entries[1][0] : entries[0][0]);
+    setStatus('Ready — enter an amount and convert');
+  } catch (err) {
+    console.error(err);
+    setStatus('Unable to load currency list. Are you offline?', true);
+    metaEl.textContent = 'Tip: Try reloading while online to refresh symbols.';
+  }
+}
+
+async function doConvert(e) {
+  if (e) e.preventDefault();
+  const from = fromSelect.value;
+  const to = toSelect.value;
+  const amount = parseFloat(amountInput.value || '0');
+  if (!from || !to || isNaN(amount)) {
+    setStatus('Please enter a valid amount and currencies', true);
+    return;
+  }
+  setStatus('Converting...');
+  try {
+    const json = await convertAmount(from, to, amount);
+    if (!json || json.success === false) throw new Error('Conversion failed');
+    const converted = json.result;
+    setStatus(`${formatNumber(amount)} ${from} → ${formatNumber(converted)} ${to}`);
+    const rate = json.info?.rate ?? (converted/amount);
+    const date = json.date ?? new Date().toISOString().slice(0,10);
+    metaEl.textContent = `1 ${from} = ${rate} ${to} · rate date: ${date}`;
+  } catch (err) {
+    console.error(err);
+    setStatus('Conversion failed — check console for details', true);
+  }
+}
+
+async function getHistorical(e) {
+  if (e) e.preventDefault();
+  const from = fromSelect.value;
+  const to = toSelect.value;
+  const date = histDate.value;
+  if (!date) {
+    setStatus('Please pick a date for historical rate', true);
+    return;
+  }
+  setStatus('Fetching historical rate...');
+  try {
+    const json = await historicalRate(from, to, date);
+    if (!json || json.success === false) throw new Error('Historical fetch failed');
+    const rate = json.result; // result when amount=1 in API call
+    setStatus(`Historical: 1 ${from} = ${formatNumber(rate)} ${to} on ${date}`);
+    metaEl.textContent = `Data provided for ${date}`;
+  } catch (err) {
+    console.error(err);
+    setStatus('Failed to fetch historical rate', true);
+  }
+}
+
+function swapCurrencies() {
+  const a = fromSelect.value;
+  fromSelect.value = toSelect.value;
+  toSelect.value = a;
+  amountInput.focus();
+}
+
+// accessibility: set max date to today for historical
+histDate.max = new Date().toISOString().slice(0,10);
+
+// events
+convertBtn.addEventListener('click', doConvert);
+swapBtn.addEventListener('click', swapCurrencies);
+histBtn.addEventListener('click', getHistorical);
+amountInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') doConvert(ev); });
+
+// initialise
+populateCurrencies();
+
+</script>
+</body>
+</html>
